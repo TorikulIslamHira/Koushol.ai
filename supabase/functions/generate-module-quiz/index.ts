@@ -1,5 +1,5 @@
 // What: Drafts a quiz for a module from its topics' content, via the Groq API
-//       (OpenAI-compatible chat completions, hosting open models like Llama).
+//       (OpenAI-compatible chat completions, hosting open models).
 // Why: Runs server-side because the Groq API key is a secret — it must never reach the
 //      browser (see docs/data-model.md / PROJECT.md Section 9 cost guardrails).
 // Depends on: supabase/migrations/20260719050000_restructure_modules_topics.sql (modules,
@@ -20,40 +20,50 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const MAX_PROMPT_LENGTH = 20_000
-const GROQ_MODEL = Deno.env.get('GROQ_MODEL') ?? 'llama-3.3-70b-versatile'
+const GROQ_MODEL = Deno.env.get('GROQ_MODEL') ?? 'openai/gpt-oss-120b'
 
-const QUIZ_TOOL = {
-  type: 'function',
-  function: {
-    name: 'structure_quiz',
-    description:
-      "Return a multiple-choice quiz testing understanding of a course module's topics.",
-    parameters: {
-      type: 'object',
-      properties: {
-        questions: {
-          type: 'array',
-          minItems: 3,
-          maxItems: 10,
-          items: {
-            type: 'object',
-            properties: {
-              question: { type: 'string' },
-              options: {
-                type: 'array',
-                minItems: 2,
-                maxItems: 5,
-                items: { type: 'string' },
-              },
-              correct_index: { type: 'integer' },
-            },
-            required: ['question', 'options', 'correct_index'],
-          },
+// Strict JSON schema: every property listed in `required`, additionalProperties false. Counts
+// and index range aren't expressible with certainty in strict mode, so isValidQuestion checks
+// them after the call. A GROQ_MODEL override must be a model that supports strict json_schema.
+const QUIZ_SCHEMA = {
+  type: 'object',
+  properties: {
+    questions: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          question: { type: 'string' },
+          options: { type: 'array', items: { type: 'string' } },
+          correct_index: { type: 'integer' },
         },
+        required: ['question', 'options', 'correct_index'],
+        additionalProperties: false,
       },
-      required: ['questions'],
     },
   },
+  required: ['questions'],
+  additionalProperties: false,
+}
+
+interface DraftQuestion {
+  question: string
+  options: string[]
+  correct_index: number
+}
+
+/** Rejects drafts the quiz editor/grader can't use (too few options, answer index out of range). */
+function isValidQuestion(q: DraftQuestion): boolean {
+  return (
+    typeof q?.question === 'string' &&
+    q.question.trim() !== '' &&
+    Array.isArray(q.options) &&
+    q.options.length >= 2 &&
+    q.options.length <= 5 &&
+    Number.isInteger(q.correct_index) &&
+    q.correct_index >= 0 &&
+    q.correct_index < q.options.length
+  )
 }
 
 // Browsers preflight cross-origin POSTs with an OPTIONS request; without these headers the
@@ -144,15 +154,17 @@ Deno.serve(async (req: Request) => {
           {
             role: 'system',
             content:
-              'You write multiple-choice quizzes for online course modules. Write 3-10 questions that test understanding of the topics given, covering the whole module rather than just one topic.',
+              'You write multiple-choice quizzes for online course modules. Write 3-10 questions that test understanding of the topics given, covering the whole module rather than just one topic. Give each question 2-5 options with exactly one correct option; correct_index is its zero-based position. Write in the same language as the topics.',
           },
           {
             role: 'user',
             content: `Module title: ${module.title}\n\nTopics:\n${prompt}`,
           },
         ],
-        tools: [QUIZ_TOOL],
-        tool_choice: { type: 'function', function: { name: 'structure_quiz' } },
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'module_quiz', strict: true, schema: QUIZ_SCHEMA },
+        },
       }),
     })
   } catch (err) {
@@ -168,16 +180,20 @@ Deno.serve(async (req: Request) => {
   }
 
   const groqBody = await groqRes.json()
-  const toolCall = groqBody.choices?.[0]?.message?.tool_calls?.[0]
-  if (!toolCall) {
+  const content = groqBody.choices?.[0]?.message?.content
+  if (!content) {
     return jsonResponse({ error: 'Groq did not return structured output.' }, 502)
   }
 
-  let parsedArgs: { questions: unknown }
+  let questions: DraftQuestion[]
   try {
-    parsedArgs = JSON.parse(toolCall.function.arguments)
+    const parsed = JSON.parse(content)
+    questions = Array.isArray(parsed.questions) ? parsed.questions.filter(isValidQuestion) : []
   } catch {
     return jsonResponse({ error: 'Groq returned malformed structured output.' }, 502)
+  }
+  if (questions.length === 0) {
+    return jsonResponse({ error: 'Groq returned no usable questions. Try again.' }, 502)
   }
 
   const usage = groqBody.usage ?? { prompt_tokens: 0, completion_tokens: 0 }
@@ -185,7 +201,7 @@ Deno.serve(async (req: Request) => {
     `[generate-module-quiz] module=${moduleId} model=${GROQ_MODEL} prompt_tokens=${usage.prompt_tokens} completion_tokens=${usage.completion_tokens}`,
   )
 
-  return jsonResponse({ questions: parsedArgs.questions })
+  return jsonResponse({ questions: questions.slice(0, 10) })
 })
 
 function jsonResponse(body: unknown, status = 200): Response {

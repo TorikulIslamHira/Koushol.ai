@@ -23,7 +23,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const MAX_MESSAGES_PER_TOPIC = 40 // 20 question/answer exchanges
 const CONTEXT_MESSAGE_COUNT = 10
-const GROQ_MODEL = Deno.env.get('GROQ_MODEL') ?? 'llama-3.3-70b-versatile'
+const GROQ_MODEL = Deno.env.get('GROQ_MODEL') ?? 'openai/gpt-oss-120b'
 
 const CORS_HEADERS = {
   'access-control-allow-origin': '*',

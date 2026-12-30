@@ -8,7 +8,7 @@ Phase 1 and 2 called no paid API. Phase 3 (AI course generation, `supabase/funct
 
 | API | Use | Estimated cost |
 |---|---|---|
-| Groq API (Llama 3.3 70B) | Teacher notes → structured chapters + quiz | $0 (free tier) — revisit if/when this moves to a paid provider |
+| Groq API (gpt-oss-120b) | Teacher notes → structured chapters + quiz | $0 (free tier) — revisit if/when this moves to a paid provider |
 | Sarvam AI (Bulbul V3) | TTS narration of chapter content | ~৳43–65 / course |
 
 ## Rules for any code that calls a paid API
