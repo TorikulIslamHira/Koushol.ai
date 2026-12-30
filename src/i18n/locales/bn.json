@@ -138,9 +138,10 @@
   },
   "enroll": {
     "continueLearning": "শেখা চালিয়ে যান",
-    "signInToEnroll": "ভর্তি হতে লগইন করুন — {{price}}",
+    "signInToEnroll": "ফ্রি ভর্তি হতে লগইন করুন",
     "enrolling": "ভর্তি হচ্ছে…",
-    "enrollFor": "ভর্তি হন — {{price}}"
+    "enrollFree": "ফ্রি ভর্তি হন",
+    "paidComingSoon": "ভর্তি শিগগিরই শুরু হবে"
   },
   "chapter": {
     "quiz": "কুইজ",

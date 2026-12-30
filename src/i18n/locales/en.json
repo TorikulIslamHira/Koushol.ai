@@ -138,9 +138,10 @@
   },
   "enroll": {
     "continueLearning": "Continue learning",
-    "signInToEnroll": "Sign in to enroll — {{price}}",
+    "signInToEnroll": "Sign in to enroll for free",
     "enrolling": "Enrolling…",
-    "enrollFor": "Enroll — {{price}}"
+    "enrollFree": "Enroll for free",
+    "paidComingSoon": "Enrollment opens soon"
   },
   "chapter": {
     "quiz": "Quiz",

@@ -16,6 +16,8 @@ Applied in order (each file name is timestamp-prefixed, so this is also executio
 10. `20260719030000_create_chapter_audio.sql`
 11. `20260719040000_course_publish_approval.sql`
 12. `20260719050000_restructure_modules_topics.sql`
+13. `20260721000000` to `20260727000000` (Phases 9 to 19, see `PROJECT.md` Section 8)
+14. `20261230000000_server_side_enrollment_and_grading.sql`
 
 ## `users`
 
@@ -84,9 +86,9 @@ Moved from one-per-chapter to one-per-module in `20260719050000_restructure_modu
 | `module_id` | `uuid` FK → `modules.id` cascade, **unique** | one quiz per module |
 | `questions` | `jsonb` | array of `{ question, options[], correct_index }` |
 
-**Known Phase 1 limitation**: `correct_index` is part of the same jsonb payload the client fetches to render the quiz, so any enrolled student's browser can read the answer key by inspecting network traffic. Grading happens entirely client-side (`src/features/quizzes/components/QuizPlayer.tsx`) against `QUIZ_PASS_THRESHOLD` (70%, `src/lib/constants.ts`). This is an accepted tradeoff for an MVP with no real stakes riding on quiz integrity yet. Before that changes (e.g. paid certificates, leaderboard, anything adversarial), move grading to a Supabase Edge Function that holds the answer key server-side and only returns a pass/fail + score.
+**Answer key**: `questions` contains `correct_index`, so the raw row is readable by the owning teacher/admin only (since `20261230000000_server_side_enrollment_and_grading.sql`). Students call `get_module_quiz(p_module_id)`, which strips `correct_index` and only answers for a published course's first module or a module they've unlocked. `submit_module_quiz(p_module_id, p_answers)` grades in the database against a 70% threshold (keep it equal to `QUIZ_PASS_THRESHOLD`, which is display-only).
 
-RLS: same visibility as the parent module (free-preview module, enrolled student, or owning teacher/admin).
+RLS: owning teacher/admin only.
 
 ## `topic_audio`
 
@@ -116,9 +118,9 @@ RLS: same visibility as the parent topic (free-preview topic, enrolled student, 
 
 Unique on `(student_id, course_id)` — one enrollment row per student per course.
 
-RLS: student sees/creates/updates their own rows only (insert requires the target course to be `published`); teacher/admin can select rows for their own courses (all, for admin).
+RLS: student sees their own rows and can insert one for a `published` course whose `price` is 0, starting at `unlocked_module_index = 0`. No student update. Teacher/admin can select rows for their own courses (all, for admin). Priced courses can't be joined until Phase 6; paid enrollments should then be created server-side after a verified payment.
 
-**Unlock mechanism (Phase 1, client-driven)**: passing a module's quiz calls `supabase.from('enrollments').update({ unlocked_module_index: n+1 })` from `src/pages/ModulePage.tsx`. Like the quiz grading note above, this trusts the authenticated client to report a genuine pass — acceptable for MVP, revisit alongside the Edge Function grading migration. A student reads every topic in an unlocked module freely — topics themselves never gate anything, only the module's quiz does.
+**Unlock mechanism**: `submit_module_quiz()` advances `unlocked_module_index` when the student passes their current module's quiz. It is the only writer after enrollment. A student reads every topic in an unlocked module freely; only the module's quiz gates the next module.
 
 ## `module_progress`
 
@@ -132,13 +134,13 @@ Renamed from `chapter_progress` in `20260719050000_restructure_modules_topics.sq
 | `quiz_score` | `numeric(5,2)` | `0–100`, nullable |
 | `completed_at` | `timestamptz` | null until a passing attempt is recorded |
 
-Unique on `(student_id, module_id)` — retaking a quiz upserts the same row (see `useModuleProgress.recordAttempt`).
+Unique on `(student_id, module_id)` — retaking a quiz updates the same row until it is passed; a pass is final.
 
-RLS: student sees/inserts/updates their own; teacher/admin can select rows for their own courses (all, for admin). Insert requires the student to be enrolled in the module's course.
+RLS: student sees their own; teacher/admin can select rows for their own courses (all, for admin). Written only by `submit_module_quiz()`.
 
 ## `certificates`
 
-Schema-only placeholder — **no issuance code exists yet**, and the certificate's visual design is explicitly undecided (see `PROJECT.md` Section 10). Table + RLS exist now so the FK/unique shape doesn't need a breaking migration later.
+Self-issued by the student from the course page once every module of the course has a passing `module_progress` row.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -147,7 +149,7 @@ Schema-only placeholder — **no issuance code exists yet**, and the certificate
 | `course_id` | `uuid` FK → `courses.id` cascade | |
 | `issued_at` | `timestamptz` | |
 
-Unique on `(student_id, course_id)`. RLS: student/teacher/admin can select relevant rows; only admin (or a future service-role Edge Function, which bypasses RLS entirely) can insert.
+Unique on `(student_id, course_id)`. RLS: student/teacher/admin can select relevant rows; a student can insert their own when enrolled and every module has a recorded pass.
 
 ## `sales`
 
@@ -171,7 +173,7 @@ Course building is always manual now: a teacher names the course, adds modules, 
 
 `supabase/functions/generate-module-quiz/index.ts` is the Supabase Edge Function (Deno) — the only place `GROQ_API_KEY` is used. It must never be called with the key from the browser; the frontend (`src/features/quizzes/hooks/useGenerateModuleQuiz.ts`) calls it via `supabase.functions.invoke`, which forwards the signed-in user's JWT instead.
 
-Provider is Groq (`api.groq.com`, OpenAI-compatible chat completions), not Anthropic — see `PROJECT.md` Section 2 for why. Model defaults to `llama-3.3-70b-versatile`, overridable with a `GROQ_MODEL` secret if that model is deprecated (Groq's lineup changes faster than most providers').
+Provider is Groq (`api.groq.com`, OpenAI-compatible chat completions), not Anthropic — see `PROJECT.md` Section 2 for why. Model defaults to `openai/gpt-oss-120b`, overridable with a `GROQ_MODEL` secret if that model is deprecated (Groq's lineup changes faster than most providers').
 
 **Auth model**: the function builds a Supabase client from the caller's own JWT (not the service role) and does a plain `select` on `modules`/`topics` — the existing owner/admin RLS policies are what actually enforce "must be this module's course's teacher or an admin." No separate authorization check was written; it would just duplicate what RLS already guarantees.
 

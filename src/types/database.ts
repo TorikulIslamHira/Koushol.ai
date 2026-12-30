@@ -54,6 +54,19 @@ export interface QuizRow {
   questions: QuizQuestion[]
 }
 
+/** What a student receives from get_module_quiz(): the quiz without its answer key. */
+export interface PublicQuiz {
+  id: string
+  module_id: string
+  questions: Omit<QuizQuestion, 'correct_index'>[]
+}
+
+/** Result of submit_module_quiz(), which grades the attempt in the database. */
+export interface QuizResult {
+  score: number
+  passed: boolean
+}
+
 export interface AudioSegment {
   audio_base64: string
   mime_type: string

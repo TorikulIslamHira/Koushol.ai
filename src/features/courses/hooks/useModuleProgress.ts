@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/features/auth/hooks/useAuth'
-import type { ModuleProgressRow } from '@/types/database'
+import type { ModuleProgressRow, QuizResult } from '@/types/database'
 
-/** Reads a student's progress row for one module (quiz_score/completed_at), and can record a new quiz attempt. */
+/** Reads a student's progress row for one module (quiz_score/completed_at), and submits quiz attempts. Grading, progress and unlocking all happen in submit_module_quiz() — students have no direct write access. */
 export function useModuleProgress(moduleId: string | undefined) {
   const { session } = useAuth()
   const [progress, setProgress] = useState<ModuleProgressRow | null>(null)
@@ -34,32 +34,26 @@ export function useModuleProgress(moduleId: string | undefined) {
     refetch()
   }, [refetch])
 
-  const recordAttempt = useCallback(
-    async (scorePercent: number, passed: boolean) => {
-      if (!moduleId || !session) return { error: 'Not signed in' }
+  const submitAnswers = useCallback(
+    async (answers: number[]): Promise<{ result: QuizResult | null; error: string | null }> => {
+      if (!moduleId || !session) return { result: null, error: 'Not signed in' }
       try {
-        const { data, error } = await supabase
-          .from('module_progress')
-          .upsert(
-            {
-              module_id: moduleId,
-              student_id: session.user.id,
-              quiz_score: scorePercent,
-              completed_at: passed ? new Date().toISOString() : null,
-            },
-            { onConflict: 'student_id,module_id' },
-          )
-          .select('*')
-          .single()
-        if (error) return { error: error.message }
-        setProgress(data as ModuleProgressRow)
-        return { error: null }
+        const { data, error } = await supabase.rpc('submit_module_quiz', {
+          p_module_id: moduleId,
+          p_answers: answers,
+        })
+        if (error) return { result: null, error: error.message }
+        refetch()
+        return { result: data as QuizResult, error: null }
       } catch (err) {
-        return { error: err instanceof Error ? err.message : 'Failed to save quiz result.' }
+        return {
+          result: null,
+          error: err instanceof Error ? err.message : 'Failed to submit quiz.',
+        }
       }
     },
-    [moduleId, session],
+    [moduleId, session, refetch],
   )
 
-  return { progress, loading, recordAttempt, refetch }
+  return { progress, loading, submitAnswers, refetch }
 }

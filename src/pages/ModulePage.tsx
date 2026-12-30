@@ -5,7 +5,7 @@ import { ArrowLeft } from 'lucide-react'
 import { useCourse } from '@/features/courses/hooks/useCourse'
 import { useEnrollment } from '@/features/enrollment/hooks/useEnrollment'
 import { useModuleProgress } from '@/features/courses/hooks/useModuleProgress'
-import { useQuiz } from '@/features/quizzes/hooks/useQuiz'
+import { useModuleQuiz } from '@/features/quizzes/hooks/useModuleQuiz'
 import { TopicReader } from '@/features/chapters/components/TopicReader'
 import { TopicTabs } from '@/features/chapters/components/TopicTabs'
 import { AudioPlayer } from '@/features/chapters/components/AudioPlayer'
@@ -17,15 +17,14 @@ import { TopicDoubtChat } from '@/features/doubts/components/TopicDoubtChat'
 import { Spinner } from '@/components/ui/Spinner'
 import { Card } from '@/components/ui/Card'
 import { ProgressBar } from '@/components/ui/ProgressBar'
-import { supabase } from '@/lib/supabase'
 
 /** Module reader + quiz page ("/courses/:courseId/modules/:moduleId"). Topics within the module are freely browsable; passing the module's quiz advances enrollments.unlocked_module_index. */
 export function ModulePage() {
   const { courseId, moduleId } = useParams<{ courseId: string; moduleId: string }>()
   const { course, modules, loading: courseLoading } = useCourse(courseId)
   const { enrollment, refetch: refetchEnrollment } = useEnrollment(courseId)
-  const { progress, recordAttempt } = useModuleProgress(moduleId)
-  const { quiz, loading: quizLoading } = useQuiz(moduleId)
+  const { progress, submitAnswers } = useModuleProgress(moduleId)
+  const { quiz, loading: quizLoading } = useModuleQuiz(moduleId)
   const [submitting, setSubmitting] = useState(false)
   const { t } = useTranslation()
 
@@ -46,17 +45,12 @@ export function ModulePage() {
 
   const currentTopic = module.topics.find((tp) => tp.id === selectedTopicId) ?? module.topics[0]
 
-  async function handleQuizSubmit(scorePercent: number, passed: boolean) {
+  async function handleQuizSubmit(answers: number[]) {
     setSubmitting(true)
-    await recordAttempt(scorePercent, passed)
-    if (passed && enrollment && module!.order_index === enrollment.unlocked_module_index) {
-      await supabase
-        .from('enrollments')
-        .update({ unlocked_module_index: enrollment.unlocked_module_index + 1 })
-        .eq('id', enrollment.id)
-      refetchEnrollment()
-    }
+    const outcome = await submitAnswers(answers)
+    if (outcome.result?.passed) refetchEnrollment()
     setSubmitting(false)
+    return outcome
   }
 
   const nextModule = modules.find((m) => m.order_index === module.order_index + 1)

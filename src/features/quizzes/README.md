@@ -1,7 +1,5 @@
 # features/quizzes/
 
-Student-facing: `useQuiz` fetches a chapter's quiz; `QuizPlayer` renders it and grades the attempt client-side against `QUIZ_PASS_THRESHOLD` (`src/lib/constants.ts`, currently 70%).
+Student-facing: `useModuleQuiz` fetches a module's quiz without its answer key (`get_module_quiz` RPC); `QuizPlayer` renders it. Attempts are graded in the database by `submit_module_quiz` (called from `useModuleProgress.submitAnswers`), which also records progress and unlocks the next module.
 
-Teacher-facing (authoring, RLS owner/admin-only): `useQuizMutations` (upserts the one quiz per chapter) and `QuizEditor` (add/remove questions and options, mark the correct answer).
-
-Known Phase 1 limitation: grading is client-side because `quizzes.questions` jsonb includes each `correct_index`, so an enrolled student's browser can technically read the answer key. Fine for MVP trust levels; move grading server-side (Edge Function) before real stakes ride on it — see `docs/data-model.md`.
+Teacher-facing (RLS owner/admin-only): `useQuiz` (full row, including answers), `useQuizMutations` (upserts the one quiz per module) and `QuizEditor` (add/remove questions and options, mark the correct answer).

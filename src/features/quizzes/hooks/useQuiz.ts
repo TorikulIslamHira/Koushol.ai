@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import type { QuizRow } from '@/types/database'
 
-/** Fetches the quiz (if any) attached to a module. Grading happens client-side for Phase 1 — see the note in supabase/migrations/20260719010400_create_quizzes.sql. */
+/** Fetches a module's full quiz row, including the answer key, for the teacher editor. RLS returns it to the owning teacher/admin only; students use useModuleQuiz. */
 export function useQuiz(moduleId: string | undefined) {
   const [quiz, setQuiz] = useState<QuizRow | null>(null)
   const [loading, setLoading] = useState(true)

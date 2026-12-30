@@ -4,33 +4,30 @@ import { CheckCircle2, XCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { QUIZ_PASS_THRESHOLD } from '@/lib/constants'
-import type { QuizRow } from '@/types/database'
+import type { PublicQuiz, QuizResult } from '@/types/database'
 
-/** Renders a chapter's quiz questions, grades the attempt client-side against QUIZ_PASS_THRESHOLD, and reports the result via onSubmit. */
+/** Renders a module's quiz questions and shows the result. Grading happens in the database; this component never sees the answer key. */
 export function QuizPlayer({
   quiz,
   onSubmit,
   submitting,
 }: {
-  quiz: QuizRow
-  onSubmit: (scorePercent: number, passed: boolean) => void
+  quiz: PublicQuiz
+  onSubmit: (answers: number[]) => Promise<{ result: QuizResult | null; error: string | null }>
   submitting: boolean
 }) {
   const { t } = useTranslation()
   const [answers, setAnswers] = useState<Record<number, number>>({})
-  const [result, setResult] = useState<{ scorePercent: number; passed: boolean } | null>(null)
+  const [result, setResult] = useState<QuizResult | null>(null)
+  const [error, setError] = useState<string | null>(null)
 
   const allAnswered = quiz.questions.every((_, i) => answers[i] !== undefined)
 
-  function handleSubmit() {
-    const correctCount = quiz.questions.reduce(
-      (count, q, i) => count + (answers[i] === q.correct_index ? 1 : 0),
-      0,
-    )
-    const scorePercent = Math.round((correctCount / quiz.questions.length) * 100)
-    const passed = scorePercent >= QUIZ_PASS_THRESHOLD
-    setResult({ scorePercent, passed })
-    onSubmit(scorePercent, passed)
+  async function handleSubmit() {
+    setError(null)
+    const { result, error } = await onSubmit(quiz.questions.map((_, i) => answers[i]))
+    setResult(result)
+    setError(error)
   }
 
   return (
@@ -71,14 +68,15 @@ export function QuizPlayer({
             <XCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
           )}
           {result.passed
-            ? t('quiz.passed', { score: result.scorePercent })
-            : t('quiz.failed', { score: result.scorePercent, threshold: QUIZ_PASS_THRESHOLD })}
+            ? t('quiz.passed', { score: result.score })
+            : t('quiz.failed', { score: result.score, threshold: QUIZ_PASS_THRESHOLD })}
         </p>
       ) : (
         <Button onClick={handleSubmit} disabled={!allAnswered || submitting}>
           {submitting ? t('quiz.submitting') : t('quiz.submitQuiz')}
         </Button>
       )}
+      {error && <p className="text-sm text-danger">{error}</p>}
       {result && !result.passed && (
         <Button
           variant="ghost"
